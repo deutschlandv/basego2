@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>超越人工图片一键生成</title>
+    <!-- 加载 Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'sans-serif'],
+                    },
+                    colors: {
+                        'gemini-blue': '#1a73e8',
+                        'gemini-light': '#e8f0fe',
+                        'gemini-dark': '#1e1e1e',
+                        'gemini-contrast': '#3c4043',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        /* 确保页面全高，内容居中 */
+        body {
+            background-color: #f7f9fb;
+            height: 100vh;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+        }
+        /* 隐藏原生的文件上传输入框 */
+        .custom-file-upload input[type="file"] {
+            display: none;
+        }
+        /* 样式化滚动的聊天区域 */
+        #chat-history {
+            max-height: 70vh;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+        /* 消息气泡样式 */
+        .message {
+            max-width: 85%;
+            padding: 12px 16px;
+            border-radius: 20px;
+            margin-bottom: 12px;
+            box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+        }
+        .user-message {
+            background-color: #e8f0fe;
+            color: #1f1f1f;
+            margin-left: auto;
+            border-bottom-right-radius: 5px;
+        }
+        .model-message {
+            background-color: #ffffff;
+            color: #1f1f1f;
+            margin-right: auto;
+            border-bottom-left-radius: 5px;
+        }
+        /* 旋转的加载指示器 */
+        .spinner {
+            border: 4px solid rgba(0, 0, 0, 0.1);
+            border-top: 4px solid #1a73e8;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+            margin-right: 8px;
+        }
+        /* 小号加载指示器用于按钮 */
+        .spinner.small {
+            width: 16px;
+            height: 16px;
+            border-width: 3px;
+            margin: 0;
+            border-top-color: #1a73e8;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+    </style>
+</head>
+<body class="font-sans">
+
+    <!-- 主应用容器 -->
+    <div id="app" class="flex flex-col bg-white shadow-2xl rounded-xl w-full max-w-4xl h-[95vh] sm:h-[85vh] p-6">
+        <!-- 顶部标题和模式切换 -->
+        <header class="mb-4 pb-4 border-b border-gray-200 flex flex-col sm:flex-row justify-between items-center">
+            <!-- 标题已更新为“超越人工图片一键生成” -->
+            <h1 class="text-3xl font-bold text-gemini-contrast mb-2 sm:mb-0">超越人工图片一键生成</h1>
+            <div class="flex items-center space-x-3">
+                <span id="mode-label" class="text-lg font-medium text-gemini-blue transition-colors duration-300"></span>
+                <button id="toggle-mode-btn" class="px-4 py-2 rounded-full font-semibold text-white transition duration-300 shadow-md hover:shadow-lg focus:outline-none focus:ring-2 focus:ring-opacity-50">
+                    切换模式
+                </button>
+            </div>
+        </header>
+
+        <!-- 聊天/结果展示区域 -->
+        <main id="chat-history" class="flex-grow p-2 mb-4 space-y-4">
+            <!-- 初始欢迎信息 -->
+            <div class="model-message">
+                <p><strong>👋 欢迎使用！</strong></p>
+                <p>当前处于 <span class="font-bold text-gemini-blue" id="initial-mode-label"></span>。您可以使用右上方按钮切换到另一种模式。</p>
+            </div>
+            <!-- 消息和图片将动态插入此处 -->
+        </main>
+
+        <!-- 输入区域 -->
+        <footer class="pt-4 border-t border-gray-200">
+            <!-- 参考图预览 -->
+            <div id="image-ref-preview" class="hidden mb-3 p-3 bg-gemini-light rounded-lg flex items-center justify-between transition-opacity duration-300">
+                <div class="flex items-center">
+                    <img id="ref-img-display" class="w-16 h-16 object-cover rounded-md mr-3 border-2 border-gemini-blue" alt="参考图片预览">
+                    <span class="text-sm font-medium text-gemini-contrast">已添加参考图。模型将努力复现其人物或服饰特征。</span>
+                </div>
+                <button id="remove-ref-btn" class="text-red-500 hover:text-red-700 p-1 rounded-full bg-white hover:bg-red-100 transition" title="移除参考图">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" />
+                    </svg>
+                </button>
+            </div>
+            
+            <!-- 快速填充按钮 (仅在制图模式下显示) -->
+            <div id="quick-fill-container" class="mb-3 text-left hidden flex flex-wrap gap-2">
+                <button id="quick-prompt-btn" class="px-3 py-1.5 text-sm font-semibold rounded-full bg-yellow-500 text-white hover:bg-yellow-600 transition duration-150 shadow-md">
+                    快速填充制图提示词 💡
+                </button>
+                <!-- 新增的快捷命令按钮 -->
+                <button id="side-view-prompt-btn" class="px-3 py-1.5 text-sm font-semibold rounded-full bg-indigo-500 text-white hover:bg-indigo-600 transition duration-150 shadow-md">
+                    生成侧面视图 🔄
+                </button>
+            </div>
+
+            <!-- 输入框和按钮组 -->
+            <div class="flex items-end space-x-3">
+                <label id="upload-btn" for="image-upload" class="custom-file-upload p-2 rounded-full bg-gray-100 hover:bg-gray-200 transition duration-150 cursor-pointer shadow-sm hidden" title="上传参考图">
+                    <input type="file" id="image-upload" accept="image/*">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-gemini-contrast" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-8l-4-4m0 0L8 8m4-4v12" />
+                    </svg>
+                </label>
+                
+                <textarea id="prompt-input" rows="1" class="flex-grow p-3 border border-gray-300 rounded-xl resize-none focus:ring-2 focus:ring-gemini-blue focus:border-gemini-blue transition-all" placeholder="请输入您的提示词或问题..." oninput="this.style.height='auto'; this.style.height=(this.scrollHeight)+'px';"></textarea>
+                
+                <button id="send-btn" class="w-12 h-12 flex items-center justify-center rounded-full bg-gemini-blue text-white shadow-md hover:bg-blue-600 transition duration-150 disabled:bg-gray-400">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M5 12h14M12 5l7 7-7 7" />
+                    </svg>
+                </button>
+            </div>
+        </footer>
+
+        <!-- 加载指示器 Modal (使用自定义 Modal 替代 alert) -->
+        <div id="loading-modal" class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center transition-opacity duration-300 z-50">
+            <div class="bg-white p-6 rounded-lg shadow-xl flex items-center">
+                <div class="spinner mr-3"></div>
+                <span id="loading-text" class="text-lg font-medium text-gemini-contrast">AI 正在努力生成中，请稍候...</span>
+            </div>
+        </div>
+
+    </div>
+
+    <script type="module">
+        // ----------------------------------------------------
+        // 1. 常量与状态
+        // ----------------------------------------------------
+        const API_KEY = ""; // 保持为空，运行时将自动填充
+        const GEMINI_TEXT_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${API_KEY}`;
+        const GEMINI_IMAGE_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-image-preview:generateContent?key=${API_KEY}`;
+        const GEMINI_TTS_URL = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-tts:generateContent?key=${API_KEY}`;
+        
+        // 快速填充提示词文本 
+        const QUICK_PROMPT_TEXT = "帮我生成图片中人物的塑料玩具人偶放在桌子上的图形";
+        // 新增的侧面视图提示词
+        const SIDE_VIEW_PROMPT_TEXT = "帮我生成上述图片的侧面视图";
+
+        // UI 元素
+        const chatHistory = document.getElementById('chat-history');
+        const promptInput = document.getElementById('prompt-input');
+        const sendBtn = document.getElementById('send-btn');
+        const toggleModeBtn = document.getElementById('toggle-mode-btn');
+        const modeLabel = document.getElementById('mode-label');
+        const uploadBtn = document.getElementById('upload-btn');
+        const imageUpload = document.getElementById('image-upload');
+        const refPreview = document.getElementById('image-ref-preview');
+        const refImgDisplay = document.getElementById('ref-img-display');
+        const removeRefBtn = document.getElementById('remove-ref-btn');
+        const loadingModal = document.getElementById('loading-modal');
+        const loadingText = document.getElementById('loading-text');
+        
+        // 快速填充按钮元素
+        const quickFillContainer = document.getElementById('quick-fill-container');
+        const quickPromptBtn = document.getElementById('quick-prompt-btn');
+        // 新增的侧面视图按钮元素
+        const sideViewPromptBtn = document.getElementById('side-view-prompt-btn');
+
+        // 应用状态
+        let isImageMode = false; // 默认为文本对话模式
+        let referenceImageBase64 = null;
+        let referenceImageMimeType = null;
+        let isLoading = false;
+
+
+        // ----------------------------------------------------
+        // 2. 辅助函数 (包括 TTS 相关的 WAV 转换)
+        // ----------------------------------------------------
+
+        /**
+         * 显示/隐藏加载指示器
+         * @param {boolean} show - 是否显示
+         * @param {string} mode - 当前模式 ('chat' 或 'image')
+         */
+        function setLoading(show, mode = 'chat') {
+            isLoading = show;
+            sendBtn.disabled = show;
+            toggleModeBtn.disabled = show;
+            // 快速填充按钮和侧面视图按钮在加载时也禁用
+            if (quickPromptBtn) quickPromptBtn.disabled = show;
+            if (sideViewPromptBtn) sideViewPromptBtn.disabled = show;
+            
+            if (show) {
+                loadingText.textContent = mode === 'image' ? 'AI 正在努力生成图像，请稍候...' : 'AI 正在思考并回复中...';
+                loadingModal.style.display = 'flex';
+            } else {
+                loadingModal.style.display = 'none';
+            }
+        }
+
+        /**
+         * 将用户上传的文件读取为 Base64 字符串
+         */
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result.split(',')[1]); // 仅返回 base64 数据部分
+                reader.onerror = error => reject(error);
+            });
+        }
+        
+        // --- TTS 辅助函数 (PCM to WAV 转换) ---
+        function base64ToArrayBuffer(base64) {
+            const binaryString = atob(base64);
+            const len = binaryString.length;
+            const bytes = new Uint8Array(len);
+            for (let i = 0; i < len; i++) {
+                bytes[i] = binaryString.charCodeAt(i);
+            }
+            return bytes.buffer;
+        }
+
+        function writeString(view, offset, string) {
+            for (let i = 0; i < string.length; i++) {
+                view.setUint8(offset + i, string.charCodeAt(i));
+            }
+        }
+
+        /**
+         * 将原始 PCM 数据 (Int16Array) 转换为标准的 WAV Blob。
+         */
+        function pcmToWav(pcm16, sampleRate) {
+            const numChannels = 1;
+            const bitsPerSample = 16;
+            const dataLength = pcm16.length * 2; // 16-bit, so * 2
+
+            const buffer = new ArrayBuffer(44 + dataLength);
+            const view = new DataView(buffer);
+
+            // RIFF header
+            writeString(view, 0, 'RIFF');
+            view.setUint32(4, 36 + dataLength, true); // ChunkSize
+            writeString(view, 8, 'WAVE');
+
+            // FMT sub-chunk
+            writeString(view, 12, 'fmt ');
+            view.setUint32(16, 16, true); // Subchunk1Size (16 for PCM)
+            view.setUint16(20, 1, true); // AudioFormat (1 for PCM)
+            view.setUint16(22, numChannels, true); // NumChannels
+            view.setUint32(24, sampleRate, true); // SampleRate
+            view.setUint32(28, sampleRate * numChannels * (bitsPerSample / 8), true); // ByteRate
+            view.setUint16(32, numChannels * (bitsPerSample / 8), true); // BlockAlign
+            view.setUint16(34, bitsPerSample, true); // BitsPerSample
+
+            // Data sub-chunk
+            writeString(view, 36, 'data');
+            view.setUint32(40, dataLength, true); // Subchunk2Size
+
+            // Write PCM data
+            let offset = 44;
+            for (let i = 0; i < pcm16.length; i++, offset += 2) {
+                view.setInt16(offset, pcm16[i], true);
+            }
+
+            return new Blob([view], { type: 'audio/wav' });
+        }
+        
+        /**
+         * 播放 WAV 音频 Blob。
+         */
+        function playWav(wavBlob) {
+            const audio = new Audio();
+            audio.src = URL.createObjectURL(wavBlob);
+            audio.play().catch(e => console.error("Audio playback failed:", e));
+        }
+        // --- End TTS 辅助函数 ---
+
+        /**
+         * 渲染一条新的消息或图片
+         */
+        function renderMessage(role, content, imageBase64 = null) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = `message ${role}-message flex flex-col`;
+            
+            if (content) {
+                const textP = document.createElement('p');
+                textP.textContent = content;
+                
+                if (role === 'model' && !isImageMode) {
+                    // Chat Mode: Add TTS button for model response
+                    const contentWrapper = document.createElement('div');
+                    contentWrapper.className = 'flex items-start justify-between w-full';
+
+                    const textSpan = document.createElement('span');
+                    textSpan.textContent = content;
+                    textSpan.className = 'flex-grow pr-2';
+
+                    const ttsBtn = document.createElement('button');
+                    ttsBtn.className = 'tts-btn flex-shrink-0 ml-2 p-1 rounded-full text-gemini-blue hover:bg-gemini-light transition duration-150';
+                    ttsBtn.title = '朗读此消息 ✨';
+                    // Speaker Icon SVG
+                    ttsBtn.innerHTML = `
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.536 8.464a5 5 0 010 7.072m2.828-9.899a9 9 0 010 12.728M5.818 13.064a2 2 0 102.828 2.828l-.708.707a4 4 0 01-5.656-5.656l.707-.707a2 2 0 002.828 2.828zM10 18a2 2 0 01-2-2V8a2 2 0 114 0v8a2 2 0 01-2 2z"/>
+                        </svg>
+                    `;
+
+                    ttsBtn.addEventListener('click', () => handleTTS(content, ttsBtn));
+
+                    contentWrapper.appendChild(textSpan);
+                    contentWrapper.appendChild(ttsBtn);
+                    messageDiv.appendChild(contentWrapper);
+
+                } else {
+                    // Image Mode or User Message: Just plain text
+                    messageDiv.appendChild(textP);
+                }
+            }
+
+            if (imageBase64) {
+                const img = document.createElement('img');
+                img.src = `data:image/png;base64,${imageBase64}`;
+                img.className = 'mt-3 max-w-full rounded-lg shadow-lg border border-gray-200 object-contain';
+                messageDiv.appendChild(img);
+                
+                // 添加图片生成模式的提示
+                if (role === 'model') {
+                    const caption = document.createElement('p');
+                    caption.className = 'text-xs text-gray-500 mt-2 italic';
+                    caption.textContent = '👆 AI 生成的图像结果';
+                    messageDiv.appendChild(caption);
+                }
+            }
+
+            chatHistory.appendChild(messageDiv);
+            // 滚动到底部
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+        }
+
+        /**
+         * 实现 API 调用的指数退避重试逻辑
+         */
+        async function fetchWithRetry(url, options, maxRetries = 5) {
+            for (let i = 0; i < maxRetries; i++) {
+                try {
+                    const response = await fetch(url, options);
+                    if (!response.ok) {
+                        // 如果是 4xx/5xx 错误，尝试重试
+                        throw new Error(`HTTP error! status: ${response.status}`);
+                    }
+                    return response;
+                } catch (error) {
+                    console.error(`API Call failed (Attempt ${i + 1}/${maxRetries}):`, error);
+                    if (i === maxRetries - 1) throw error; // 最后一次尝试失败，抛出错误
+                    
+                    // 等待时间 (1s, 2s, 4s, 8s, ...)
+                    const delay = Math.pow(2, i) * 1000;
+                    await new Promise(resolve => setTimeout(resolve, delay));
+                }
+            }
+        }
+
+        // ----------------------------------------------------
+        // 3. 核心 API 逻辑 (保留 TTS)
+        // ----------------------------------------------------
+
+        /**
+         * 文本对话生成
+         */
+        async function handleChat(prompt) {
+            const payload = {
+                contents: [{ parts: [{ text: prompt }] }],
+                systemInstruction: {
+                    parts: [{ text: "你是一个友好且乐于助人的AI助手，请使用中文回答。" }]
+                },
+            };
+
+            try {
+                setLoading(true, 'chat');
+                const response = await fetchWithRetry(GEMINI_TEXT_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "抱歉，生成内容失败或为空。";
+                renderMessage('model', text);
+
+            } catch (error) {
+                console.error('Text Generation Error:', error);
+                renderMessage('model', `通讯错误：无法连接到 AI 模型。(${error.message})`);
+            } finally {
+                setLoading(false);
+            }
+        }
+        
+        /**
+         * 图片生成（支持参考图）
+         */
+        async function handleImageGeneration(prompt) {
+            const isReferenceMode = referenceImageBase64 !== null;
+            
+            // 1. 构造内容部分 (Contents)
+            const parts = [];
+            let fullPrompt = `请根据这个提示词生成图片：${prompt}。`;
+
+            if (isReferenceMode) {
+                // 如果有参考图，添加指导系统指令到提示词中
+                fullPrompt = `请严格参照提供的图片，在人物长相和服饰装饰等特征上进行复现，并根据以下提示词进行制图创作：${prompt}`;
+                
+                parts.push({
+                    inlineData: {
+                        mimeType: referenceImageMimeType,
+                        data: referenceImageBase64
+                    }
+                });
+            }
+            
+            parts.push({ text: fullPrompt });
+
+            const payload = {
+                contents: [{ role: "user", parts: parts }],
+                generationConfig: {
+                    responseModalities: ['TEXT', 'IMAGE']
+                },
+            };
+
+            try {
+                setLoading(true, 'image');
+                const response = await fetchWithRetry(GEMINI_IMAGE_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+                
+                const result = await response.json();
+                const base64Data = result?.candidates?.[0]?.content?.parts?.find(p => p.inlineData)?.inlineData?.data;
+                
+                if (base64Data) {
+                    renderMessage('model', `图像生成完成：${prompt}`, base64Data);
+                } else {
+                    const errorText = result.candidates?.[0]?.content?.parts?.[0]?.text || "图像生成失败。可能是提示词违规或内部错误。";
+                    renderMessage('model', `制图失败: ${errorText}`);
+                }
+
+            } catch (error) {
+                console.error('Image Generation Error:', error);
+                renderMessage('model', `通讯错误：无法连接到 AI 制图模型。(${error.message})`);
+            } finally {
+                setLoading(false);
+            }
+        }
+
+        /**
+         * 朗读 AI 消息 (TTS)
+         */
+        async function handleTTS(text, element) {
+            if (isLoading) return;
+            
+            // 切换按钮状态为加载中
+            const originalIcon = element.innerHTML;
+            element.innerHTML = '<div class="spinner small border-t-gemini-blue"></div>';
+            element.disabled = true;
+
+            const payload = {
+                contents: [{
+                    parts: [{ text: text }]
+                }],
+                generationConfig: {
+                    responseModalities: ["AUDIO"],
+                    speechConfig: {
+                        voiceConfig: {
+                            prebuiltVoiceConfig: { voiceName: "Kore" } // 使用 Kore 声音
+                        }
+                    }
+                },
+                model: "gemini-2.5-flash-preview-tts"
+            };
+
+            try {
+                const response = await fetchWithRetry(GEMINI_TTS_URL, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(payload)
+                });
+
+                const result = await response.json();
+                const part = result?.candidates?.[0]?.content?.parts?.[0];
+                const audioData = part?.inlineData?.data;
+                const mimeType = part?.inlineData?.mimeType; 
+
+                if (audioData && mimeType && mimeType.startsWith("audio/L16")) {
+                    const sampleRateMatch = mimeType.match(/rate=(\d+)/);
+                    const sampleRate = sampleRateMatch ? parseInt(sampleRateMatch[1], 10) : 24000; 
+
+                    const pcmBuffer = base64ToArrayBuffer(audioData);
+                    const pcm16 = new Int16Array(pcmBuffer);
+                    const wavBlob = pcmToWav(pcm16, sampleRate);
+                    playWav(wavBlob);
+                } else {
+                    console.error("TTS API response failed or missing audio data.");
+                    showModal('朗读失败', 'AI 语音生成失败，请稍后重试。');
+                }
+
+            } catch (error) {
+                console.error('TTS API Error:', error);
+                showModal('朗读错误', `语音服务连接失败。(${error.message})`);
+            } finally {
+                // 恢复按钮状态
+                element.innerHTML = originalIcon;
+                element.disabled = false;
+            }
+        }
+
+
+        // ----------------------------------------------------
+        // 4. 事件处理与 UI 更新
+        // ----------------------------------------------------
+
+        /**
+         * 主发送按钮点击事件
+         */
+        async function handleSend() {
+            const prompt = promptInput.value.trim();
+            if (!prompt || isLoading) return;
+
+            renderMessage('user', prompt); // 渲染用户消息
+            
+            // 在发送后清空输入框并重置高度
+            promptInput.value = ''; 
+            promptInput.style.height = 'auto'; 
+
+            if (isImageMode) {
+                await handleImageGeneration(prompt);
+            } else {
+                await handleChat(prompt);
+            }
+        }
+
+        /**
+         * 快速填充提示词
+         */
+        function handleQuickPrompt() {
+            if (isLoading) return;
+            promptInput.value = QUICK_PROMPT_TEXT;
+            // 调整输入框高度以适应文本
+            promptInput.style.height='auto'; 
+            promptInput.style.height=(promptInput.scrollHeight)+'px';
+        }
+
+        /**
+         * 处理侧面视图提示词
+         */
+        function handleSideViewPrompt() {
+            if (isLoading) return;
+            promptInput.value = SIDE_VIEW_PROMPT_TEXT;
+            // 调整输入框高度以适应文本
+            promptInput.style.height='auto'; 
+            promptInput.style.height=(promptInput.scrollHeight)+'px';
+        }
+
+        /**
+         * 模式切换
+         */
+        function toggleMode() {
+            isImageMode = !isImageMode;
+            updateModeUI();
+        }
+
+        /**
+         * 更新 UI 以匹配当前模式
+         */
+        function updateModeUI() {
+            const btn = document.getElementById('toggle-mode-btn');
+            const initialLabel = document.getElementById('initial-mode-label');
+
+            if (isImageMode) {
+                // 切换到 制图模式 (橙色)
+                modeLabel.textContent = "当前模式：制图";
+                initialLabel.textContent = "制图模式";
+                btn.style.backgroundColor = '#f97316'; // Orange
+                btn.style.setProperty('--tw-ring-color', '#f97316');
+                uploadBtn.classList.remove('hidden');
+                quickFillContainer.classList.remove('hidden'); // 显示快速填充按钮容器
+                
+            } else {
+                // 切换到 普通对话模式 (绿色)
+                modeLabel.textContent = "当前模式：普通对话";
+                initialLabel.textContent = "普通对话模式";
+                btn.style.backgroundColor = '#10b981'; // Emerald
+                btn.style.setProperty('--tw-ring-color', '#10b981');
+                uploadBtn.classList.add('hidden');
+                quickFillContainer.classList.add('hidden'); // 隐藏快速填充按钮容器
+                
+                // 确保在切换到聊天模式时隐藏参考图预览
+                hideReferenceImage(); 
+            }
+            
+            // 刷新参考图预览显示
+            if (isImageMode && referenceImageBase64) {
+                refPreview.classList.remove('hidden');
+            } else {
+                refPreview.classList.add('hidden');
+            }
+            
+            promptInput.placeholder = isImageMode ? "请输入制图提示词..." : "请输入您想问的问题...";
+            
+            // 重新滚动到底部
+            chatHistory.scrollTop = chatHistory.scrollHeight;
+        }
+
+        /**
+         * 处理图片上传
+         */
+        async function handleImageUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (!file.type.startsWith('image/')) {
+                showModal('错误', '请上传图片文件。');
+                return;
+            }
+
+            try {
+                const base64 = await fileToBase64(file);
+                referenceImageBase64 = base64;
+                referenceImageMimeType = file.type;
+
+                // 更新预览
+                refImgDisplay.src = `data:${file.type};base64,${base64}`;
+                refPreview.classList.remove('hidden');
+                
+            } catch (error) {
+                console.error('Image upload failed:', error);
+                showModal('错误', '图片加载失败，请重试。');
+            }
+        }
+
+        /**
+         * 隐藏并清除参考图
+         */
+        function hideReferenceImage() {
+            referenceImageBase64 = null;
+            referenceImageMimeType = null;
+            refPreview.classList.add('hidden');
+            imageUpload.value = ''; // 清除文件输入
+        }
+        
+        // ----------------------------------------------------
+        // 5. 初始化与事件监听器
+        // ----------------------------------------------------
+        
+        // 键盘 Enter 键提交
+        promptInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                handleSend();
+            }
+        });
+
+        sendBtn.addEventListener('click', handleSend);
+        toggleModeBtn.addEventListener('click', toggleMode);
+        imageUpload.addEventListener('change', handleImageUpload);
+        removeRefBtn.addEventListener('click', hideReferenceImage);
+        quickPromptBtn.addEventListener('click', handleQuickPrompt); // 监听快速填充按钮
+        sideViewPromptBtn.addEventListener('click', handleSideViewPrompt); // 监听新的侧面视图按钮
+
+        // 初始 UI 设置
+        updateModeUI();
+        
+        /**
+         * 简易自定义消息框 (替代 alert)
+         * @param {string} title 
+         * @param {string} message 
+         */
+        function showModal(title, message) {
+            const existingModal = document.getElementById('custom-alert-modal');
+            if (existingModal) existingModal.remove();
+
+            const modalHtml = `
+                <div id="custom-alert-modal" class="fixed inset-0 bg-black bg-opacity-60 flex items-center justify-center z-[9999]">
+                    <div class="bg-white p-6 rounded-xl shadow-2xl max-w-sm w-full">
+                        <h3 class="text-xl font-bold text-gemini-contrast mb-3">${title}</h3>
+                        <p class="text-gray-700 mb-4">${message}</p>
+                        <button onclick="document.getElementById('custom-alert-modal').remove()" class="w-full py-2 bg-gemini-blue text-white rounded-lg hover:bg-blue-600 transition">确定</button>
+                    </div>
+                </div>
+            `;
+            document.body.insertAdjacentHTML('beforeend', modalHtml);
+        }
+    </script>
+</body>
+</html>
